@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#040404">
-  <title>HD Living ASCII Portrait</title>
+  <title>GlypAura | Living ASCII Portrait</title>
 
   <style>
     •  {
@@ -17,8 +17,9 @@
       background: #040404;
       color: white;
       font-family: "Courier New", monospace;
-      min-height: 100vh;
-      min-height: 100dvh;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
       overflow: hidden;
       display: flex;
       align-items: center;
@@ -40,7 +41,13 @@
       font-size: 14px;
       padding: 20px;
       pointer-events: none;
-      line-height: 1.6;
+      line-height: 1.8;
+    }
+
+    #emptyState h2 {
+      color: white;
+      letter-spacing: 3px;
+      margin-bottom: 8px;
     }
 
     #controls {
@@ -48,7 +55,7 @@
       top: 14px;
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(18, 18, 18, 0.92);
+      background: rgba(18,18,18,.94);
       border: 1px solid #333;
       padding: 10px 14px;
       border-radius: 20px;
@@ -66,8 +73,7 @@
       max-width: 95vw;
     }
 
-    label.btn,
-    button {
+    label.btn, button {
       background: white;
       color: black;
       border: none;
@@ -82,13 +88,12 @@
 
     button.secondary {
       background: #222;
-      color: #e0e0e0;
+      color: #eee;
       border: 1px solid #444;
     }
 
-    button:active,
-    label.btn:active {
-      transform: scale(0.96);
+    button:active, label.btn:active {
+      transform: scale(.96);
     }
 
     .slider-group {
@@ -126,19 +131,16 @@
       bottom: 16px;
       right: 16px;
       z-index: 20;
-      opacity: 0.85;
     }
 
-    @media (max-width: 600px) {
+    @media(max-width:600px) {
       #controls {
         top: 8px;
         gap: 7px;
         padding: 9px;
-        border-radius: 16px;
       }
 
-      label.btn,
-      button {
+      label.btn, button {
         padding: 8px 10px;
         font-size: 11px;
       }
@@ -175,546 +177,590 @@
         min="1" max="2.2" step="0.1" value="1.45">
     </div>
 
-    <button type="button" class="secondary" id="bgDimBtn">
+    <button class="secondary" id="bgDimBtn" type="button">
       Dim Bg: ON
     </button>
 
-    <button type="button" class="secondary" id="replayBtn">
+    <button class="secondary" id="replayBtn" type="button">
       Replay
     </button>
 
-    <button type="button" class="secondary" id="hideBtn">
+    <button class="secondary" id="hideBtn" type="button">
       Hide UI (H)
     </button>
 
   </div>
 
-  <button type="button" class="secondary" id="showUiFab">
+  <button class="secondary" id="showUiFab" type="button">
     Show UI
   </button>
 
   <div id="emptyState">
-    <h3>HD Living ASCII Portrait</h3>
-    <p>Select a photo to generate your animated ASCII portrait.</p>
+    <h2>GLYPAURA</h2>
+    <p>Select a photo to generate your living ASCII portrait.</p>
   </div>
 
   <canvas id="asciiCanvas"></canvas>
 
   <div id="hint">
-    Ready • Select a photo to animate • Press H to hide controls
+    Ready • Select a photo • Press H to hide controls
   </div>
 
   <script>
-    document.addEventListener("DOMContentLoaded", () => {
+  (() => {
 
-      // =====================================
-      // ELEMENTS
-      // =====================================
+    "use strict";
 
-      const canvas = document.getElementById("asciiCanvas");
-      const ctx = canvas.getContext("2d", { alpha: false });
+    // ====================================
+    // ELEMENTS
+    // ====================================
 
-      const imageInput = document.getElementById("imageInput");
-      const detailSlider = document.getElementById("detailSlider");
-      const contrastSlider = document.getElementById("contrastSlider");
+    const canvas = document.getElementById("asciiCanvas");
+    const ctx = canvas.getContext("2d", { alpha: false });
 
-      const bgDimBtn = document.getElementById("bgDimBtn");
-      const replayBtn = document.getElementById("replayBtn");
-      const hideBtn = document.getElementById("hideBtn");
-      const showUiFab = document.getElementById("showUiFab");
+    const imageInput = document.getElementById("imageInput");
+    const detailSlider = document.getElementById("detailSlider");
+    const contrastSlider = document.getElementById("contrastSlider");
 
-      const controls = document.getElementById("controls");
-      const emptyState = document.getElementById("emptyState");
-      const hint = document.getElementById("hint");
+    const bgDimBtn = document.getElementById("bgDimBtn");
+    const replayBtn = document.getElementById("replayBtn");
+    const hideBtn = document.getElementById("hideBtn");
+    const showUiFab = document.getElementById("showUiFab");
 
-      if (!ctx) {
-        hint.textContent = "Your browser does not support Canvas.";
+    const controls = document.getElementById("controls");
+    const emptyState = document.getElementById("emptyState");
+    const hint = document.getElementById("hint");
+
+    if (!ctx) {
+      hint.textContent = "Canvas is not supported by this browser.";
+      return;
+    }
+
+    // ====================================
+    // SETTINGS
+    // ====================================
+
+    const CHARS =
+      " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+
+    let grid = [];
+
+    let cols = 0;
+    let rows = 0;
+
+    let displayW = 0;
+    let displayH = 0;
+
+    let cellSize = 4;
+    let contrastPower = 1.45;
+
+    let dimBackground = true;
+    let currentImage = null;
+
+    let startTime = performance.now();
+
+    let pointer = {
+      x: -9999,
+      y: -9999
+    };
+
+    let resizeFrame = null;
+
+    // ====================================
+    // POINTER INTERACTION
+    // ====================================
+
+    canvas.addEventListener("pointermove", (event) => {
+
+      const rect = canvas.getBoundingClientRect();
+
+      pointer.x = event.clientX - rect.left;
+      pointer.y = event.clientY - rect.top;
+
+    });
+
+    canvas.addEventListener("pointerleave", () => {
+
+      pointer.x = -9999;
+      pointer.y = -9999;
+
+    });
+
+    // ====================================
+    // UI VISIBILITY
+    // ====================================
+
+    function toggleUI() {
+
+      const hidden = controls.style.display === "none";
+
+      controls.style.display = hidden ? "flex" : "none";
+
+      hint.style.display = hidden ? "block" : "none";
+
+      showUiFab.style.display = hidden ? "none" : "block";
+
+    }
+
+    hideBtn.addEventListener("click", toggleUI);
+    showUiFab.addEventListener("click", toggleUI);
+
+    window.addEventListener("keydown", (event) => {
+
+      const target = event.target;
+
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target.isContentEditable
+      ) {
         return;
       }
 
-      // =====================================
-      // CONFIGURATION
-      // =====================================
-
-      const CHARS =
-        " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
-
-      let grid = [];
-
-      let cols = 0;
-      let rows = 0;
-
-      let displayW = 0;
-      let displayH = 0;
-
-      let cellSize = 4;
-      let contrastPower = 1.45;
-
-      let dimBackground = true;
-      let currentImage = null;
-
-      let startTime = performance.now();
-
-      let pointer = {
-        x: -9999,
-        y: -9999
-      };
-
-      let resizeFrame = null;
-
-      // =====================================
-      // POINTER INTERACTION
-      // =====================================
-
-      function updatePointer(event) {
-        const rect = canvas.getBoundingClientRect();
-
-        pointer.x = event.clientX - rect.left;
-        pointer.y = event.clientY - rect.top;
+      if (event.key.toLowerCase() === "h" && !event.repeat) {
+        toggleUI();
       }
 
-      canvas.addEventListener("pointermove", updatePointer);
+    });
 
-      canvas.addEventListener("pointerleave", () => {
-        pointer.x = -9999;
-        pointer.y = -9999;
-      });
+    // ====================================
+    // REPLAY
+    // ====================================
 
-      // =====================================
-      // UI CONTROLS
-      // =====================================
+    replayBtn.addEventListener("click", () => {
 
-      function toggleUI() {
-        const hidden = controls.style.display === "none";
-
-        controls.style.display = hidden ? "flex" : "none";
-        hint.style.display = hidden ? "block" : "none";
-
-        showUiFab.style.display = hidden ? "none" : "block";
+      if (!currentImage) {
+        hint.textContent = "Select a photo first.";
+        return;
       }
 
-      hideBtn.addEventListener("click", toggleUI);
-      showUiFab.addEventListener("click", toggleUI);
+      startTime = performance.now();
 
-      window.addEventListener("keydown", (event) => {
+      hint.textContent = "Replaying portrait...";
 
-        const target = event.target;
+    });
 
-        if (
-          target instanceof HTMLInputElement ||
-          target instanceof HTMLTextAreaElement ||
-          target.isContentEditable
-        ) {
-          return;
-        }
+    // ====================================
+    // DETAIL
+    // ====================================
 
-        if (event.key.toLowerCase() === "h" && !event.repeat) {
-          toggleUI();
-        }
-      });
+    detailSlider.addEventListener("input", () => {
 
-      // =====================================
-      // REPLAY ANIMATION
-      // =====================================
+      cellSize = 11 - Number(detailSlider.value);
 
-      replayBtn.addEventListener("click", () => {
-        if (!currentImage) {
-          hint.textContent = "Please select a photo first.";
-          return;
-        }
+      if (currentImage) {
+
+        buildAsciiGrid(currentImage);
 
         startTime = performance.now();
 
-        hint.textContent = "Replaying ASCII portrait...";
-      });
+      }
 
-      // =====================================
-      // DETAIL SLIDER
-      // =====================================
+    });
 
-      detailSlider.addEventListener("input", () => {
+    // ====================================
+    // CONTRAST
+    // ====================================
 
-        cellSize = 11 - Number(detailSlider.value);
+    contrastSlider.addEventListener("input", () => {
 
-        if (currentImage) {
-          buildAsciiGrid(currentImage);
-          startTime = performance.now();
-        }
-      });
+      contrastPower = Number(contrastSlider.value);
 
-      // =====================================
-      // CONTRAST SLIDER
-      // =====================================
+      if (currentImage) {
 
-      contrastSlider.addEventListener("input", () => {
+        buildAsciiGrid(currentImage);
 
-        contrastPower = Number(contrastSlider.value);
+        startTime = performance.now();
 
-        if (currentImage) {
-          buildAsciiGrid(currentImage);
-          startTime = performance.now();
-        }
-      });
+      }
 
-      // =====================================
-      // BACKGROUND DIMMING
-      // =====================================
+    });
 
-      bgDimBtn.addEventListener("click", () => {
+    // ====================================
+    // BACKGROUND DIMMING
+    // ====================================
 
-        dimBackground = !dimBackground;
+    bgDimBtn.addEventListener("click", () => {
 
-        bgDimBtn.textContent =
-          Dim Bg: ${dimBackground ? "ON" : "OFF"};
+      dimBackground = !dimBackground;
 
-        if (currentImage) {
-          buildAsciiGrid(currentImage);
-          startTime = performance.now();
-        }
-      });
+      // FIXED: Correct template string syntax
+      bgDimBtn.textContent =
+        Dim Bg: ${dimBackground ? "ON" : "OFF"};
 
-      // =====================================
-      // IMAGE UPLOAD
-      // =====================================
+      if (currentImage) {
 
-      imageInput.addEventListener("change", (event) => {
+        buildAsciiGrid(currentImage);
 
-        const file = event.target.files[0];
+        startTime = performance.now();
 
-        if (!file) return;
+      }
 
-        if (!file.type.startsWith("image/")) {
-          hint.textContent = "Please select a valid image.";
+    });
+
+    // ====================================
+    // IMAGE UPLOAD
+    // ====================================
+
+    imageInput.addEventListener("change", (event) => {
+
+      const file = event.target.files[0];
+
+      if (!file) return;
+
+      if (!file.type.startsWith("image/")) {
+
+        hint.textContent = "Please select a valid image.";
+
+        imageInput.value = "";
+
+        return;
+      }
+
+      hint.textContent = "Processing photo...";
+
+      const objectUrl = URL.createObjectURL(file);
+
+      const img = new Image();
+
+      img.onload = () => {
+
+        if (!img.naturalWidth || !img.naturalHeight) {
+
+          hint.textContent = "Invalid image.";
+
+          URL.revokeObjectURL(objectUrl);
+
           imageInput.value = "";
+
           return;
         }
 
-        hint.textContent = "Processing photo...";
+        currentImage = img;
 
-        const objectUrl = URL.createObjectURL(file);
-        const img = new Image();
+        emptyState.style.display = "none";
 
-        img.decoding = "async";
+        detailSlider.value = 7;
+        contrastSlider.value = 1.45;
 
-        img.onload = () => {
+        cellSize = 4;
+        contrastPower = 1.45;
 
-          if (!img.naturalWidth || !img.naturalHeight) {
-            hint.textContent = "Invalid image dimensions.";
-            URL.revokeObjectURL(objectUrl);
-            imageInput.value = "";
-            return;
-          }
+        buildAsciiGrid(img);
 
-          currentImage = img;
+        startTime = performance.now();
 
-          emptyState.style.display = "none";
+        hint.textContent =
+          "Photo loaded • Adjust Detail and Contrast • Press H to hide controls";
 
-          detailSlider.value = 7;
-          contrastSlider.value = 1.45;
+        URL.revokeObjectURL(objectUrl);
 
-          cellSize = 4;
-          contrastPower = 1.45;
+        // Allow the same photo to be selected again.
+        imageInput.value = "";
 
-          buildAsciiGrid(img);
+      };
 
-          startTime = performance.now();
+      img.onerror = () => {
 
-          hint.textContent =
-            "Photo loaded • Adjust Detail/Contrast • Press H to hide controls";
+        hint.textContent =
+          "Unable to load image. Try JPG, PNG or WebP.";
 
-          URL.revokeObjectURL(objectUrl);
+        URL.revokeObjectURL(objectUrl);
 
-          // Allow selecting the same photo again.
-          imageInput.value = "";
-        };
+        imageInput.value = "";
 
-        img.onerror = () => {
+      };
 
-          hint.textContent =
-            "Could not load image. Try JPG, PNG or WebP.";
+      img.src = objectUrl;
 
-          URL.revokeObjectURL(objectUrl);
-          imageInput.value = "";
-        };
+    });
 
-        img.src = objectUrl;
+    // ====================================
+    // BUILD ASCII GRID
+    // ====================================
+
+    function buildAsciiGrid(img) {
+
+      const maxW = window.innerWidth * 0.96;
+      const maxH = window.innerHeight * 0.96;
+
+      const scale = Math.min(
+        maxW / img.naturalWidth,
+        maxH / img.naturalHeight,
+        1
+      );
+
+      displayW = Math.max(
+        10,
+        Math.floor(img.naturalWidth * scale)
+      );
+
+      displayH = Math.max(
+        10,
+        Math.floor(img.naturalHeight * scale)
+      );
+
+      // High resolution canvas
+      const dpr = Math.min(
+        window.devicePixelRatio || 1,
+        2
+      );
+
+      canvas.width = Math.round(displayW * dpr);
+      canvas.height = Math.round(displayH * dpr);
+
+      canvas.style.width = displayW + "px";
+      canvas.style.height = displayH + "px";
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      cols = Math.max(1, Math.floor(displayW / cellSize));
+      rows = Math.max(1, Math.floor(displayH / cellSize));
+
+      const offCanvas = document.createElement("canvas");
+
+      offCanvas.width = cols;
+      offCanvas.height = rows;
+
+      const offCtx = offCanvas.getContext("2d", {
+        willReadFrequently: true
       });
 
-      // =====================================
-      // BUILD ASCII GRID
-      // =====================================
+      if (!offCtx) {
+        hint.textContent = "Image processing failed.";
+        return;
+      }
 
-      function buildAsciiGrid(img) {
+      offCtx.drawImage(img, 0, 0, cols, rows);
 
-        const maxW = window.innerWidth * 0.96;
-        const maxH = window.innerHeight * 0.96;
+      const pixels = offCtx.getImageData(
+        0, 0, cols, rows
+      ).data;
 
-        const scale = Math.min(
-          maxW / img.naturalWidth,
-          maxH / img.naturalHeight,
-          1
-        );
+      const lum = new Float32Array(cols * rows);
 
-        displayW = Math.max(
-          10,
-          Math.floor(img.naturalWidth * scale)
-        );
+      // Grayscale conversion
+      for (let i = 0; i < cols * rows; i++) {
 
-        displayH = Math.max(
-          10,
-          Math.floor(img.naturalHeight * scale)
-        );
+        const idx = i * 4;
 
-        // High-DPI canvas support.
-        const dpr = Math.min(
-          window.devicePixelRatio || 1,
-          2
-        );
+        lum[i] = (
+          0.299 * pixels[idx] +
+          0.587 * pixels[idx + 1] +
+          0.114 * pixels[idx + 2]
+        ) / 255;
 
-        canvas.width = Math.round(displayW * dpr);
-        canvas.height = Math.round(displayH * dpr);
+      }
 
-        canvas.style.width = displayW + "px";
-        canvas.style.height = displayH + "px";
+      grid = [];
 
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const centerX = cols / 2;
+      const centerY = rows / 2;
 
-        cols = Math.max(1, Math.floor(displayW / cellSize));
-        rows = Math.max(1, Math.floor(displayH / cellSize));
+      const maxDistance = Math.max(cols, rows) * 0.55;
 
-        // Offscreen image sampling.
-        const offCanvas = document.createElement("canvas");
+      // Create ASCII cells
+      for (let y = 0; y < rows; y++) {
 
-        offCanvas.width = cols;
-        offCanvas.height = rows;
+        for (let x = 0; x < cols; x++) {
 
-        const offCtx = offCanvas.getContext("2d", {
-          willReadFrequently: true
-        });
+          const i = y * cols + x;
 
-        if (!offCtx) return;
+          let brightness = lum[i];
 
-        offCtx.drawImage(img, 0, 0, cols, rows);
+          // Edge enhancement
+          if (
+            x > 0 &&
+            x < cols - 1 &&
+            y > 0 &&
+            y < rows - 1
+          ) {
 
-        const pixels = offCtx.getImageData(
-          0, 0, cols, rows
-        ).data;
+            const neighbors = (
+              lum[i - 1] +
+              lum[i + 1] +
+              lum[i - cols] +
+              lum[i + cols]
+            ) * 0.25;
 
-        const lum = new Float32Array(cols * rows);
+            brightness +=
+              (brightness - neighbors) * 0.85;
 
-        // Convert image to grayscale brightness.
-        for (let i = 0; i < cols * rows; i++) {
+          }
 
-          const idx = i * 4;
+          brightness = Math.max(
+            0,
+            Math.min(1, brightness)
+          );
 
-          lum[i] = (
-            0.299 * pixels[idx] +
-            0.587 * pixels[idx + 1] +
-            0.114 * pixels[idx + 2]
-          ) / 255;
+          brightness = Math.pow(
+            brightness,
+            contrastPower
+          );
+
+          // Background dimming
+          const dist = Math.hypot(
+            (x - centerX) * 0.9,
+            (y - centerY) * 1.15
+          );
+
+          if (dimBackground) {
+
+            const normDist = dist / maxDistance;
+
+            const vignette = Math.max(
+              0.28,
+              1 - Math.pow(normDist, 2.2) * 0.65
+            );
+
+            brightness *= vignette;
+
+          }
+
+          grid.push({
+
+            x: x * cellSize + cellSize / 2,
+
+            y: y * cellSize + cellSize / 2,
+
+            brightness: brightness,
+
+            delay: dist * 22 + Math.random() * 180,
+
+            phase: Math.random() * Math.PI * 2
+
+          });
+
         }
 
-        grid = [];
+      }
 
-        // Center-based vignette.
-        const centerX = cols / 2;
-        const centerY = rows / 2;
+    }
 
-        const maxDistance = Math.max(cols, rows) * 0.55;
+    // ====================================
+    // ANIMATION ENGINE
+    // ====================================
 
-        for (let y = 0; y < rows; y++) {
+    function animate(now) {
 
-          for (let x = 0; x < cols; x++) {
+      const elapsed = now - startTime;
 
-            const i = y * cols + x;
+      ctx.fillStyle = "#040404";
 
-            let brightness = lum[i];
+      ctx.fillRect(
+        0,
+        0,
+        displayW || canvas.width,
+        displayH || canvas.height
+      );
 
-            // Enhance image edges.
-            if (
-              x > 0 &&
-              x < cols - 1 &&
-              y > 0 &&
-              y < rows - 1
-            ) {
+      if (grid.length > 0) {
 
-              const neighbors = (
-                lum[i - 1] +
-                lum[i + 1] +
-                lum[i - cols] +
-                lum[i + cols]
-              ) * 0.25;
+        ctx.font =
+          bold ${cellSize + 1}px "Courier New", monospace;
 
-              const detailEdge = brightness - neighbors;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
 
-              brightness += detailEdge * 0.85;
-            }
+        for (let i = 0; i < grid.length; i++) {
 
-            brightness = Math.max(
+          const cell = grid[i];
+
+          if (cell.brightness < 0.04) continue;
+
+          // Reveal animation
+          const progress = Math.min(
+            1,
+            Math.max(
               0,
-              Math.min(1, brightness)
-            );
+              (elapsed - cell.delay) / 550
+            )
+          );
 
-            brightness = Math.pow(
-              brightness,
-              contrastPower
-            );
+          if (progress <= 0) continue;
 
-            // Darken background.
-            const dist = Math.hypot(
-              (x - centerX) * 0.9,
-              (y - centerY) * 1.15
-            );
+          // Shimmer effect
+          const shimmer =
+            Math.sin(now * 0.0045 + cell.phase) * 0.05;
 
-            if (dimBackground) {
+          // Pointer interaction
+          const mouseDistance = Math.hypot(
+            cell.x - pointer.x,
+            cell.y - pointer.y
+          );
 
-              const normDist = dist / maxDistance;
+          const hoverBoost =
+            mouseDistance < 85
+              ? (1 - mouseDistance / 85) * 0.32
+              : 0;
 
-              const vignette = Math.max(
-                0.28,
-                1 - Math.pow(normDist, 2.2) * 0.65
-              );
+          const activeBrightness = Math.min(
+            1,
+            Math.max(
+              0,
+              (cell.brightness + shimmer + hoverBoost) * progress
+            )
+          );
 
-              brightness *= vignette;
-            }
+          const charIndex = Math.floor(
+            activeBrightness * (CHARS.length - 1)
+          );
 
-            grid.push({
+          const character = CHARS[charIndex];
 
-              x: x * cellSize + cellSize / 2,
+          const alpha = Math.min(
+            1,
+            activeBrightness * 1.3
+          );
 
-              y: y * cellSize + cellSize / 2,
+          ctx.fillStyle =
+            rgba(255,255,255,${alpha.toFixed(2)});
 
-              brightness,
+          ctx.fillText(
+            character,
+            cell.x,
+            cell.y
+          );
 
-              delay: dist * 22 + Math.random() * 180,
-
-              phase: Math.random() * Math.PI * 2
-
-            });
-          }
         }
+
       }
-
-      // =====================================
-      // ANIMATION ENGINE
-      // =====================================
-
-      function animate(now) {
-
-        const elapsed = now - startTime;
-
-        ctx.fillStyle = "#040404";
-
-        ctx.fillRect(
-          0,
-          0,
-          displayW || canvas.width,
-          displayH || canvas.height
-        );
-
-        if (grid.length > 0) {
-
-          ctx.font =
-            bold ${cellSize + 1}px "Courier New", monospace;
-
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-
-          for (let i = 0; i < grid.length; i++) {
-
-            const cell = grid[i];
-
-            if (cell.brightness < 0.04) continue;
-
-            // Character reveal animation.
-            const progress = Math.min(
-              1,
-              Math.max(
-                0,
-                (elapsed - cell.delay) / 550
-              )
-            );
-
-            if (progress <= 0) continue;
-
-            // Living shimmer effect.
-            const shimmer =
-              Math.sin(now * 0.0045 + cell.phase) * 0.05;
-
-            // Mouse interaction.
-            const mouseDistance = Math.hypot(
-              cell.x - pointer.x,
-              cell.y - pointer.y
-            );
-
-            const hoverBoost =
-              mouseDistance < 85
-                ? (1 - mouseDistance / 85) * 0.32
-                : 0;
-
-            const activeBrightness = Math.min(
-              1,
-              Math.max(
-                0,
-                (cell.brightness + shimmer + hoverBoost) * progress
-              )
-            );
-
-            // Select ASCII character.
-            const charIndex = Math.floor(
-              activeBrightness * (CHARS.length - 1)
-            );
-
-            const character = CHARS[charIndex];
-
-            const alpha = Math.min(
-              1,
-              activeBrightness * 1.3
-            );
-
-            ctx.fillStyle =
-              rgba(255,255,255,${alpha.toFixed(2)});
-
-            ctx.fillText(
-              character,
-              cell.x,
-              cell.y
-            );
-          }
-        }
-
-        requestAnimationFrame(animate);
-      }
-
-      // =====================================
-      // RESPONSIVE RESIZING
-      // =====================================
-
-      window.addEventListener("resize", () => {
-
-        if (!currentImage) return;
-
-        if (resizeFrame) {
-          cancelAnimationFrame(resizeFrame);
-        }
-
-        resizeFrame = requestAnimationFrame(() => {
-
-          buildAsciiGrid(currentImage);
-
-          startTime = performance.now();
-
-          resizeFrame = null;
-        });
-      });
-
-      // =====================================
-      // START
-      // =====================================
 
       requestAnimationFrame(animate);
 
+    }
+
+    // ====================================
+    // RESPONSIVE RESIZING
+    // ====================================
+
+    window.addEventListener("resize", () => {
+
+      if (!currentImage) return;
+
+      if (resizeFrame) {
+        cancelAnimationFrame(resizeFrame);
+      }
+
+      resizeFrame = requestAnimationFrame(() => {
+
+        buildAsciiGrid(currentImage);
+
+        startTime = performance.now();
+
+        resizeFrame = null;
+
+      });
+
     });
+
+    // ====================================
+    // START APPLICATION
+    // ====================================
+
+    requestAnimationFrame(animate);
+
+  })();
   </script>
 
 </body>
