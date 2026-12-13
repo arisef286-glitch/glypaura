@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HD Living ASCII Portrait</title>
+  <style>
+    •  {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background: #040404;
+      color: #ffffff;
+      font-family: 'Courier New', Courier, monospace;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas {
+      display: block;
+      max-width: 98vw;
+      max-height: 98vh;
+    }
+    #controls {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(18, 18, 18, 0.88);
+      border: 1px solid #333;
+      padding: 8px 16px;
+      border-radius: 999px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      backdrop-filter: blur(8px);
+      font-family: system-ui, sans-serif;
+      font-size: 12px;
+    }
+    label.btn, button {
+      background: #fff;
+      color: #000;
+      border: none;
+      padding: 6px 13px;
+      border-radius: 999px;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    button.secondary {
+      background: #222;
+      color: #e0e0e0;
+      border: 1px solid #444;
+    }
+    .slider-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #ccc;
+    }
+    input[type="range"] {
+      width: 75px;
+      accent-color: #fff;
+      cursor: pointer;
+    }
+    input[type="file"] {
+      display: none;
+    }
+    #hint {
+      position: fixed;
+      bottom: 12px;
+      color: #666;
+      font-family: system-ui, sans-serif;
+      font-size: 12px;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="controls">
+    <label class="btn">
+      Select Photo
+      <input type="file" id="imageInput" accept="image/*" />
+    </label>
+
+    <div class="slider-group">
+      <span>Detail</span>
+      <input type="range" id="detailSlider" min="3" max="8" value="4" />
+    </div>
+
+    <div class="slider-group">
+      <span>Contrast</span>
+      <input type="range" id="contrastSlider" min="1.0" max="2.2" step="0.1" value="1.45" />
+    </div>
+
+    <button class="secondary" id="bgDimBtn">Dim Bg: ON</button>
+    <button class="secondary" id="replayBtn">Replay</button>
+    <button class="secondary" id="hideBtn">Hide UI (H)</button>
+  </div>
+
+  <canvas id="asciiCanvas"></canvas>
+  <div id="hint">Select your photo • Adjust Detail/Contrast if needed • Press 'H' to hide controls for screen recording</div>
+
+  <script>
+    const canvas = document.getElementById('asciiCanvas');
+    const ctx = canvas.getContext('2d');
+    const imageInput = document.getElementById('imageInput');
+    const detailSlider = document.getElementById('detailSlider');
+    const contrastSlider = document.getElementById('contrastSlider');
+    const bgDimBtn = document.getElementById('bgDimBtn');
+    const replayBtn = document.getElementById('replayBtn');
+    const hideBtn = document.getElementById('hideBtn');
+    const controls = document.getElementById('controls');
+    const hint = document.getElementById('hint');
+
+    // Fine-grained character ramp for high facial detail
+    const CHARS = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+
+    let grid = [];
+    let cols = 0;
+    let rows = 0;
+    let cellSize = 4;        // High detail default
+    let contrastPower = 1.45;
+    let dimBackground = true; // Helps faces stand out from bright leaves
+    let startTime = performance.now();
+    let currentImage = null;
+    let mouse = { x: -9999, y: -9999 };
+
+    window.addEventListener('mousemove', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = e.clientX - rect.left;
+      mouse.y = e.clientY - rect.top;
+    });
+
+    window.addEventListener('mouseleave', () => {
+      mouse.x = -9999;
+      mouse.y = -9999;
+    });
+
+    function toggleUI() {
+      const isHidden = controls.style.display === 'none';
+      controls.style.display = isHidden ? 'flex' : 'none';
+      hint.style.display = isHidden ? 'block' : 'none';
+    }
+    hideBtn.addEventListener('click', toggleUI);
+    window.addEventListener('keydown', (e) => {
+      if (e.key.toLowerCase() === 'h') toggleUI();
+    });
+
+    replayBtn.addEventListener('click', () => {
+      startTime = performance.now();
+    });
+
+    detailSlider.addEventListener('input', () => {
+      // Invert slider so sliding right = higher detail (smaller cellSize)
+      cellSize = 11 - parseInt(detailSlider.value, 10);
+      if (currentImage) buildAsciiGrid(currentImage);
+    });
+
+    contrastSlider.addEventListener('input', () => {
+      contrastPower = parseFloat(contrastSlider.value);
+      if (currentImage) buildAsciiGrid(currentImage);
+    });
+
+    bgDimBtn.addEventListener('click', () => {
+      dimBackground = !dimBackground;
+      bgDimBtn.textContent = Dim Bg: ${dimBackground ? 'ON' : 'OFF'};
+      if (currentImage) buildAsciiGrid(currentImage);
+    });
+
+    imageInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          currentImage = img;
+          // Default to cellSize 4 (slider value 7)
+          detailSlider.value = 7;
+          cellSize = 4;
+          buildAsciiGrid(img);
+          startTime = performance.now();
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    window.addEventListener('resize', () => {
+      if (currentImage) buildAsciiGrid(currentImage);
+    });
+
+    function buildAsciiGrid(img) {
+      const maxW = window.innerWidth * 0.96;
+      const maxH = window.innerHeight * 0.96;
+      const scale = Math.min(maxW / img.width, maxH / img.height);
+
+      const displayW = Math.floor(img.width * scale);
+      const displayH = Math.floor(img.height * scale);
+
+      // Render at devicePixelRatio for razor-sharp text on Retina/4K screens
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = displayW * dpr;
+      canvas.height = displayH * dpr;
+      canvas.style.width = displayW + 'px';
+      canvas.style.height = displayH + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      cols = Math.floor(displayW / cellSize);
+      rows = Math.floor(displayH / cellSize);
+
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = cols;
+      offCanvas.height = rows;
+      const offCtx = offCanvas.getContext('2d');
+      offCtx.drawImage(img, 0, 0, cols, rows);
+
+      const pixels = offCtx.getImageData(0, 0, cols, rows).data;
+      const lum = new Float32Array(cols * rows);
+
+      for (let i = 0; i < cols * rows; i++) {
+        const idx = i * 4;
+        lum[i] = (0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2]) / 255;
+      }
+
+      grid = [];
+
+      // Dual focal centers tuned for your two-person portrait
+      const face1X = cols * 0.34, face1Y = rows * 0.45;
+      const face2X = cols * 0.63, face2Y = rows * 0.46;
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          let b = lum[i];
+
+          // Unsharp-mask edge boost so eyes, brows, and smiles stay sharp
+          if (x > 0 && x < cols - 1 && y > 0 && y < rows - 1) {
+            const neighbors =
+              (lum[i - 1] + lum[i + 1] + lum[i - cols] + lum[i + cols]) * 0.25;
+            const detailEdge = b - neighbors;
+            b = b + detailEdge * 0.85;
+          }
+
+          b = Math.min(1, Math.max(0, b));
+          b = Math.pow(b, contrastPower);
+
+          // Distance to nearest of the two faces
+          const d1 = Math.hypot((x - face1X) * 0.9, (y - face1Y) * 1.15);
+          const d2 = Math.hypot((x - face2X) * 0.9, (y - face2Y) * 1.15);
+          const dist = Math.min(d1, d2);
+
+          // Gentle vignette so outer leaves don't overpower your faces
+          if (dimBackground) {
+            const normDist = dist / (Math.max(cols, rows) * 0.55);
+            const vignette = Math.max(0.28, 1 - Math.pow(normDist, 2.2) * 0.65);
+            b *= vignette;
+          }
+
+          grid.push({
+            x: x * cellSize + cellSize / 2,
+            y: y * cellSize + cellSize / 2,
+            brightness: b,
+            delay: dist * 22 + Math.random() * 180,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+      }
+    }
+
+    function animate(now) {
+      const elapsed = now - startTime;
+
+      ctx.fillStyle = '#040404';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      if (grid.length > 0) {
+        ctx.font = bold ${cellSize + 1}px "Courier New", monospace;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (let i = 0; i < grid.length; i++) {
+          const cell = grid[i];
+          if (cell.brightness < 0.04) continue;
+
+          const progress = Math.min(1, Math.max(0, (elapsed - cell.delay) / 550));
+          if (progress <= 0) continue;
+
+          // Subtle living shimmer + mouse glow
+          const shimmer = Math.sin(now * 0.0045 + cell.phase) * 0.05;
+          const mDist = Math.hypot(cell.x - mouse.x, cell.y - mouse.y);
+          const hoverBoost = mDist < 85 ? (1 - mDist / 85) * 0.32 : 0;
+
+          const activeBrightness = Math.min(
+            1,
+            Math.max(0, (cell.brightness + shimmer + hoverBoost) * progress)
+          );
+
+          const charIndex = Math.floor(activeBrightness * (CHARS.length - 1));
+          const ch = CHARS[charIndex];
+
+          const alpha = Math.min(1, activeBrightness * 1.3);
+          ctx.fillStyle = rgba(255, 255, 255, ${alpha.toFixed(2)});
+          ctx.fillText(ch, cell.x, cell.y);
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
